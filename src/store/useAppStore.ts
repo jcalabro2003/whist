@@ -2,9 +2,10 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { v4 as uuidv4 } from 'uuid'
 import type { Game, Player, Deal, Contract, DealResult, DealFlags } from '../types'
-import { computePoints, recomputeAllScores } from '../logic/pointsEngine'
+import { computePoints, getTrouRoyalTarget, hasWonNegativeContract } from '../logic/pointsEngine'
+import { getDealLineup, getDealPlayers, getNextDealNumber, MAX_PLAYERS, MIN_PLAYERS } from '../logic/dealRotation'
 
-const AVATAR_COLORS = ['#e05252', '#9b5dd4', '#4a9e6b', '#4a7bc4']
+const AVATAR_COLORS = ['#e05252', '#9b5dd4', '#4a9e6b', '#4a7bc4', '#aa6625', '#257e86', '#b64a80']
 
 interface AppStore {
   games: Game[]
@@ -20,7 +21,6 @@ interface AppStore {
 
   // Donnes
   startNextDeal: (gameId: string) => Deal
-  createRedealWithSameDealer: (gameId: string, previousDealerId: string) => Deal
   handleSpecialScenario: (gameId: string, contract: Contract) => void;
   setContract: (gameId: string, dealId: string, contract: Contract) => void
   submitResult: (gameId: string, dealId: string, tricksByPlayer: Record<string, number>) => void
@@ -45,6 +45,9 @@ export const useAppStore = create<AppStore>()(
       // ─────────────────────────────────────────────
 
       createGame: (playerNames, startingScores = []) => {
+        if (playerNames.length < MIN_PLAYERS || playerNames.length > MAX_PLAYERS) {
+          throw new Error('Une partie doit compter de 4 à 7 joueurs.')
+        }
         const players: Player[] = playerNames.map((name, i) => ({
           id: uuidv4(),
           name: name.trim(),
@@ -91,65 +94,23 @@ export const useAppStore = create<AppStore>()(
       startNextDeal: (gameId) => {
         const game = get().games.find(g => g.id === gameId)
         if (!game) throw new Error(`Game ${gameId} not found`)
+        const pendingDeal = game.deals.find(deal => deal.result === null)
+        if (pendingDeal) return pendingDeal
+        const dealNumber = getNextDealNumber(game.deals)
 
-        // Le numéro de donne est basé sur le plus grand numéro existant, pas sur le nombre total de deals
-        const maxDealNumber = Math.max(...game.deals.map(d => d.dealNumber), 0)
-        const dealNumber = maxDealNumber + 1
-        // Croupier : rotation dans l'ordre des joueurs
-        const dealerIndex = (dealNumber - 1) % game.players.length
-        const dealerId = game.players[dealerIndex].id
-
-        // La donne est-elle doublée ? (suite à un tour de passe)
         const lastDeal = game.deals[game.deals.length - 1]
-        const isDoubled = lastDeal?.contract?.type === 'tour_de_passe' || lastDeal?.flags.isRedeal
-        // Brimborion est maintenant géré dans submitResult quand un trou réussit
+        const lastContractType = lastDeal?.contract?.type
 
         const deal: Deal = {
           id: uuidv4(),
           dealNumber,
-          dealerId,
+          ...getDealLineup(game.players, dealNumber),
           contract: null,
           result: null,
           flags: {
             isDoubled: false,
             isRedeal: false,
-            isBrimborion: false,
-          },
-        }
-
-        set(state => ({
-          games: state.games.map(g =>
-            g.id === gameId
-              ? {
-                  ...g,
-                  deals: [...g.deals, deal],
-                  currentDealIndex: g.deals.length,
-                  updatedAt: Date.now(),
-                }
-              : g
-          ),
-        }))
-
-        return deal
-      },
-
-      createRedealWithSameDealer: (gameId, previousDealerId) => {
-        const game = get().games.find(g => g.id === gameId)
-        if (!game) throw new Error(`Game ${gameId} not found`)
-
-        const maxDealNumber = Math.max(...game.deals.map(d => d.dealNumber), 0)
-        const dealNumber = maxDealNumber + 1
-        
-        const deal: Deal = {
-          id: uuidv4(),
-          dealNumber,
-          dealerId: previousDealerId,
-          contract: null,
-          result: null,
-          flags: {
-            isDoubled: true,
-            isRedeal: true,
-            isBrimborion: false,
+            isBrimborion: lastContractType === 'trou' || lastContractType === 'trou_royal',
           },
         }
 
@@ -177,36 +138,17 @@ export const useAppStore = create<AppStore>()(
         if (!currentDeal) throw new Error('No current deal found')
 
         // Créer un résultat automatique (la donne n'est pas jouée)
-        const tricksByPlayer: Record<string, number> = {}
-        const pointsDelta: Record<string, number> = {}
-        game.players.forEach(p => {
-          tricksByPlayer[p.id] = 0
-          pointsDelta[p.id] = 0
-        })
-        const result: DealResult = { tricksByPlayer, pointsDelta, success: false }
-
-        // Définir le contrat et le résultat pour la donne actuelle
-        set(state => ({
-          games: state.games.map(g =>
-            g.id === gameId
-              ? {
-                  ...g,
-                  deals: g.deals.map(d =>
-                    d.id === currentDeal.id
-                      ? { ...d, contract, result }
-                      : d
-                  ),
-                  updatedAt: Date.now(),
-                }
-              : g
-          ),
-        }))
+        const participantIds = getDealPlayers(game.players, currentDeal).map(player => player.id)
+        const noPoints = Object.fromEntries(participantIds.map(id => [id, 0]))
+        const roles = Object.fromEntries(participantIds.map(id => [id, 'adversaire' as const]))
+        const result: DealResult = { tricksByPlayer: noPoints, pointsDelta: noPoints, success: false }
 
         // Créer une nouvelle donne avec même numéro, même croupier, mais doublée
         const doubledDeal: Deal = {
           id: uuidv4(),
           dealNumber: currentDeal.dealNumber,
           dealerId: currentDeal.dealerId,
+          participantIds,
           contract: null,
           result: null,
           flags: {
@@ -221,7 +163,11 @@ export const useAppStore = create<AppStore>()(
             g.id === gameId
               ? {
                   ...g,
-                  deals: [...g.deals, doubledDeal],
+                  deals: [
+                    ...g.deals.map(d => d.id === currentDeal.id ? { ...d, contract: { ...contract, roles }, result } : d),
+                    doubledDeal,
+                  ],
+                  currentDealIndex: g.deals.length,
                   updatedAt: Date.now(),
                 }
               : g
@@ -235,7 +181,13 @@ export const useAppStore = create<AppStore>()(
             g.id === gameId
               ? {
                   ...g,
-                  deals: g.deals.map(d => (d.id === dealId ? { ...d, contract } : d)),
+                  deals: g.deals.map(d => {
+                    if (d.id !== dealId) return d
+                    const roles = Object.fromEntries(
+                      getDealPlayers(g.players, d).map(({ id }) => [id, contract.roles[id] ?? 'adversaire'])
+                    )
+                    return { ...d, contract: { ...contract, roles } }
+                  }),
                   updatedAt: Date.now(),
                 }
               : g
@@ -243,41 +195,42 @@ export const useAppStore = create<AppStore>()(
         }))
       },
 
-      submitResult: (gameId, dealId, tricksByPlayer) => {
+      submitResult: (gameId, dealId, submittedTricks) => {
         const game = get().games.find(g => g.id === gameId)
         if (!game) return
 
         const deal = game.deals.find(d => d.id === dealId)
-        if (!deal || !deal.contract) return
+        if (!deal || !deal.contract || deal.result) return
 
-        // Calcul des points
+        const contract = deal.contract
+        const players = getDealPlayers(game.players, deal)
+        const tricksByPlayer = Object.fromEntries(players.map(({ id }) => [id, submittedTricks[id] ?? 0]))
         const dealWithTricks: Deal = {
           ...deal,
           result: { tricksByPlayer, pointsDelta: {}, success: false },
         }
-        const pointsDelta = computePoints(dealWithTricks, game.players)
+        const pointsDelta = computePoints(dealWithTricks, players)
 
-        // Succès du contrat (au moins un contractant a atteint sa cible)
-        const contractorIds = Object.entries(deal.contract.roles)
-          .filter(([, role]) => ['proposant', 'emballeur', 'solo_player', 'trou_holder', 'misere_player'].includes(role))
+        const entries = players.map(({ id }) => [id, contract.roles[id]] as const)
+        const negativeIds = entries.filter(([, role]) => role === 'misere_player').map(([id]) => id)
+        const contractorIds = entries
+          .filter(([, role]) => ['proposant', 'emballeur', 'solo_player', 'trou_holder'].includes(role))
           .map(([id]) => id)
         const contractorTricks = contractorIds.reduce((sum, id) => sum + (tricksByPlayer[id] ?? 0), 0)
-        const success = contractorTricks >= deal.contract.target
+        const success = negativeIds.length > 0
+          ? negativeIds.some(id => hasWonNegativeContract(dealWithTricks, id))
+          : contractorTricks >= contract.target
 
         const result: DealResult = { tricksByPlayer, pointsDelta, success }
+        const deals = game.deals.map(d => (d.id === dealId ? { ...d, result } : d))
 
         // Si c'est un trou (réussi ou raté), créer une donne brimborion suivante
-        if (deal.contract.type === 'trou' || deal.contract.type === 'trou_royal') {
-          const maxBrimborionNumber = Math.max(...game.deals.map(d => d.dealNumber), 0)
-          const dealNumber = maxBrimborionNumber + 1
-          // Croupier suivant
-          const dealerIndex = (dealNumber - 1) % game.players.length
-          const dealerId = game.players[dealerIndex].id
-
+        if (contract.type === 'trou' || contract.type === 'trou_royal') {
+          const dealNumber = deal.dealNumber + 1
           const brimborionDeal: Deal = {
             id: uuidv4(),
             dealNumber,
-            dealerId,
+            ...getDealLineup(game.players, dealNumber),
             contract: null,
             result: null,
             flags: {
@@ -287,18 +240,7 @@ export const useAppStore = create<AppStore>()(
             },
           }
 
-          set(state => ({
-            games: state.games.map(g =>
-              g.id === gameId
-                ? {
-                    ...g,
-                    deals: [...g.deals, brimborionDeal],
-                    currentDealIndex: g.deals.length,
-                    updatedAt: Date.now(),
-                  }
-                : g
-            ),
-          }))
+          deals.push(brimborionDeal)
         }
 
         // Mise à jour des scores cumulés
@@ -312,7 +254,8 @@ export const useAppStore = create<AppStore>()(
             g.id === gameId
               ? {
                   ...g,
-                  deals: g.deals.map(d => (d.id === dealId ? { ...d, result } : d)),
+                  deals,
+                  currentDealIndex: deals.length - 1,
                   scores: newScores,
                   updatedAt: Date.now(),
                 }
@@ -323,24 +266,28 @@ export const useAppStore = create<AppStore>()(
 
       cancelLastDeal: (gameId) => {
         const game = get().games.find(g => g.id === gameId)
-        if (!game || game.deals.length === 0) return
+        if (!game) return
 
-        const removedDeal = game.deals[game.deals.length - 1]
-        let newDeals = game.deals.slice(0, -1)
+        const lastCompleted = [...game.deals].reverse().find(deal => deal.result !== null)
+        if (!lastCompleted) return
 
-        // Si la dernière donne était une redonne doublée issue d'un Jeu blanc / Tour de passe,
-        // supprimer également l'entrée 'jeu_blanc' / 'tour_de_passe' qui la précède.
-        const previousDeal = newDeals[newDeals.length - 1]
-        if (
-          removedDeal.flags.isDoubled &&
-          previousDeal?.contract?.type &&
-          ['jeu_blanc', 'tour_de_passe'].includes(previousDeal.contract.type) &&
-          previousDeal.dealNumber === removedDeal.dealNumber
-        ) {
-          newDeals = newDeals.slice(0, -1)
+        // Une donne et ses redonnes portent le même numéro.
+        const firstRemovedIndex = game.deals.findIndex(deal => deal.dealNumber === lastCompleted.dealNumber)
+        const removedDeals = game.deals.slice(firstRemovedIndex)
+        const newDeals = game.deals.slice(0, firstRemovedIndex)
+        const firstRemovedDeal = removedDeals[0]
+        if (firstRemovedDeal.flags.isBrimborion) {
+          newDeals.push({ ...firstRemovedDeal, contract: null, result: null })
         }
 
-        const newScores = recomputeAllScores(newDeals, game.players)
+        // Retirer seulement les points attribués, pour conserver les scores de départ.
+        const newScores = { ...game.scores }
+        for (const deal of removedDeals) {
+          if (!deal.result) continue
+          for (const [playerId, points] of Object.entries(deal.result.pointsDelta)) {
+            newScores[playerId] = (newScores[playerId] ?? 0) - points
+          }
+        }
         const newCurrentDealIndex = Math.max(0, newDeals.length - 1)
 
         set(state => ({
@@ -389,7 +336,23 @@ export const useAppStore = create<AppStore>()(
     }),
     {
       name: 'whist-storage', // clé localStorage
-      version: 1,
+      version: 2,
+      partialize: ({ games, activeGameId }) => ({ games, activeGameId }),
+      migrate: (persistedState, version) => {
+        const state = persistedState as Pick<AppStore, 'games' | 'activeGameId'>
+        if (version >= 2) return state
+        return {
+          ...state,
+          games: state.games.map(game => ({
+            ...game,
+            deals: game.deals.map(deal => {
+              const { contract } = deal
+              if (deal.result || contract?.type !== 'trou_royal' || !contract.suit) return deal
+              return { ...deal, contract: { ...contract, target: getTrouRoyalTarget(contract.suit) } }
+            }),
+          })),
+        }
+      },
     }
   )
 )

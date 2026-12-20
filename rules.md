@@ -1,7 +1,8 @@
-`## Aperçu
+## Aperçu
 
 
-- **4 personnes**, chacune jouant pour elle-même.
+- **4 personnes par donne**, chacune jouant pour elle-même.
+- De 5 à 7 personnes, les pauses tournent à chaque nouvelle donne. En cas de redonne, le groupe et le ou la croupier·ère restent les mêmes.
 - Pas d’**équipe** fixe, alliances variant à chaque donne.
 - Gain ou perte de **points** à chaque donne
 - **Gagnant·e** : personne avec le plus de points à la fin.
@@ -181,7 +182,7 @@ Les tableaux suivants reprennent les points en fonction des contrats.
 | 10 plis | +9      | -9      | +7       | -7       | +5       | -5       | -7     | +7     | -9   | +9   | -11  | +11  | +16  | -16  | +16  | -16  |
 | 11 plis | +11     | -11     | +9       | -9       | +7       | -7       | +5     | -5     | -7   | +7   | -9   | +9   | +16  | -16  | +16  | -16  |
 | 12 plis | +13     | -13     | +11      | -11      | +9       | -9       | +7     | -7     | +5   | -5   | -7   | +7   | +16  | -16  | +16  | -16  |
-| 13 plis | +20     | -20     | +18      | -18      | +16      | -16      | +14    | -14    | +12  | -12  | +5   | -10  | +30  | -30  | +30  | -30  |
+| 13 plis | +20     | -20     | +18      | -18      | +16      | -16      | +14    | -14    | +12  | -12  | +10  | -10  | +30  | -30  | +30  | -30  |
 
 
 |         | Solo 6 | Solo 7 | Solo 8 | Abon. 9 | Abon. 10 | Abon. 11 | Abon. 12 | S. Chelem |      |      |      |      |      |      |      |      |
@@ -266,4 +267,4 @@ Les qualifié·es seront réparti·es en tables de 4 et joueront 2 tours pour le
 
 ## Auteur
 
-Romain Bervoets`
+Romain Bervoets

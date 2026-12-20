@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useAppStore } from '../../store/useAppStore'
+import { hasBeenPlayed } from '../../logic/dealRotation'
 import type { Game } from '../../types'
 
 interface Props {
@@ -16,7 +17,7 @@ function formatDate(ts: number) {
 }
 
 function GameCard({ game, onOpen }: { game: Game; onOpen: () => void }) {
-  const dealsDone = game.deals.filter(d => d.result !== null).length
+  const dealsDone = game.deals.filter(hasBeenPlayed).length
   const maxScore = Math.max(...game.players.map(p => game.scores[p.id] ?? 0))
   const leaders = game.players.filter(p => (game.scores[p.id] ?? 0) === maxScore)
 

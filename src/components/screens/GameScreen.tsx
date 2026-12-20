@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useAppStore } from '../../store/useAppStore'
-import { contractLabel } from '../../logic/pointsEngine'
-import type { Deal, Scenario,  Modal} from '../../types'
+import { contractLabel, hasWonNegativeContract } from '../../logic/pointsEngine'
+import { getDealLineup, getDealPlayers, getNextDealNumber } from '../../logic/dealRotation'
+import type { Deal, Game, Player } from '../../types'
 import ContractModal from '../modals/ContractModal'
 import ResultModal from '../modals/ResultModal'
 
@@ -12,10 +13,9 @@ interface Props {
 
 
 export default function GameScreen({ gameId, onBack }: Props) {
-  const { getGame, startNextDeal, createRedealWithSameDealer, handleSpecialScenario, cancelLastDeal, finishGame, setDealFlags } = useAppStore()
+  const { getGame, startNextDeal, handleSpecialScenario, cancelLastDeal, finishGame } = useAppStore()
   const game = getGame(gameId)
-  const [modal, setModal] = useState<Modal>({ type: null, scenario: null })
-  const [scenario, setScenario] = useState<Scenario | null>(null)
+  const [modal, setModal] = useState<'contract' | 'result' | null>(null)
   const [showHistory, setShowHistory] = useState(false)
   const [showConfirmFinish, setShowConfirmFinish] = useState(false)
 
@@ -39,31 +39,16 @@ export default function GameScreen({ gameId, onBack }: Props) {
     previousScore = score
   }
 
-  // Donne courante (la dernière sans résultat)
-  const currentDeal = game?.deals.find(d => d.result === null) ?? null
-  const completedDeals = game?.deals.filter(d => d.result !== null) ?? []
-  const dealer = game?.players.find(p => p.id === currentDeal?.dealerId)
-  
-  // Croupier de la donne suivante (quand currentDeal === null)
-  const nextDealNumber = currentDeal 
-    ? currentDeal.dealNumber 
-    : (game?.deals.length === 0 ? 1 : Math.max(...game.deals.map(d => d.dealNumber), 0) + 1)
-  const nextDealerIndex = (nextDealNumber - 1) % (game?.players.length || 1)
-  const nextDealer = game?.players[nextDealerIndex]
-  
-  const isFinished = game?.status === 'finished'
-
-  const currentDealNumber = currentDeal 
-    ? currentDeal.dealNumber 
-    : (game?.deals.length === 0 ? 1 : Math.max(...game.deals.map(d => d.dealNumber), 0) + 1)
-  const currentDealFlags: string[] = []
-  if (currentDeal?.flags.isDoubled) currentDealFlags.push('x2 Doublé')
-  if (currentDeal?.flags.isBrimborion) currentDealFlags.push('Brimborion')
-  const dealTitle = `Donne ${currentDealNumber}${currentDealFlags.length ? ' ' + currentDealFlags.join(' ') : ''}`
+  const currentDeal = game.deals.find(d => d.result === null) ?? null
+  const completedDeals = game.deals.filter(d => d.result !== null)
+  const currentDealNumber = currentDeal?.dealNumber ?? getNextDealNumber(game.deals)
+  const lineup = currentDeal ?? { dealNumber: currentDealNumber, ...getDealLineup(game.players, currentDealNumber) }
+  const dealer = game.players.find(player => player.id === lineup.dealerId)
+  const participants = getDealPlayers(game.players, lineup)
+  const isFinished = game.status === 'finished'
 
   const handleStartDeal = () => {
-    setScenario('passe_trou')
-    setModal({ type: 'contract', scenario: 'passe_trou' })
+    setModal('contract')
     startNextDeal(gameId)
   }
 
@@ -95,7 +80,8 @@ export default function GameScreen({ gameId, onBack }: Props) {
       {/* SCORES */}
       <section className="scores-section">
         {playersWithRanks.map(({ player, rank, score }) => {
-          const isDealer = currentDeal?.dealerId === player.id
+          const isDealer = !isFinished && lineup.dealerId === player.id
+          const isResting = !isFinished && !participants.includes(player)
           const isLeader = rank === 1
           return (
             <div key={player.id} className="score-row" data-rank={rank}>
@@ -110,6 +96,7 @@ export default function GameScreen({ gameId, onBack }: Props) {
               <span className="score-name">
                 {player.name}
                 {isDealer && <span className="dealer-badge">croupier·ère</span>}
+                {isResting && <span className="rest-badge">En pause</span>}
               </span>
               <span className={`score-value ${score > 0 ? 'positive' : score < 0 ? 'negative' : ''}`}>
                 {score > 0 ? '+' : ''}{score}
@@ -125,7 +112,7 @@ export default function GameScreen({ gameId, onBack }: Props) {
               <p className="next-dealer-info">
                 {game.deals.length === 0 
                   ? 'Prêt·e à commencer ?' 
-                  : <>Prochaine donne : <strong>{nextDealer?.name}</strong> croupier·ère</>
+                  : <>Prochaine donne : <strong>{dealer?.name}</strong> croupier·ère</>
                 }
               </p>
               <button className="btn-primary btn-next-deal" onClick={handleStartDeal}>
@@ -142,7 +129,7 @@ export default function GameScreen({ gameId, onBack }: Props) {
                 {currentDeal.flags.isBrimborion && (
                   <span className="badge-brimborion">🃏 Brimborion</span>
                 )}
-              </p> {/* le scenario est passé à la page de contrat pour pré-remplissage */}
+              </p>
               {currentDeal.flags.isBrimborion && (
                 <p className="deal-hint">
                   Brimborion : distribution 6-5-6 aux 3 autres joueur·ses, la dernière carte revient au croupier.
@@ -150,7 +137,7 @@ export default function GameScreen({ gameId, onBack }: Props) {
                   Celle-ci ou celui-ci rend ensuite aléatoirement 1 carte par personne.
                 </p>
               )}
-              <button className="btn-primary" onClick={() => setModal({ type: 'contract', scenario: 'passe_trou' })}>
+              <button className="btn-primary" onClick={() => setModal('contract')}>
                 Donne suivante →
               </button>
             </div>
@@ -162,10 +149,10 @@ export default function GameScreen({ gameId, onBack }: Props) {
                 {currentDeal.flags.isBrimborion && <span className="badge-brimborion">🃏 Brimborion</span>}
               </div>
               <div className="deal-actions">
-                <button className="btn-secondary" onClick={() => setModal({ type: 'contract', scenario: 'passe_trou' })}>
+                <button className="btn-secondary" onClick={() => setModal('contract')}>
                   Modifier
                 </button>
-                <button className="btn-primary" onClick={() => setModal({ type: 'result', scenario })}>
+                <button className="btn-primary" onClick={() => setModal('result')}>
                   Saisir le résultat
                 </button>
               </div>
@@ -205,21 +192,21 @@ export default function GameScreen({ gameId, onBack }: Props) {
       )}
 
       {/* MODALS */}
-      {modal.type === 'contract' && currentDeal && (
+      {modal === 'contract' && currentDeal && (
         <ContractModal
-          game={game}
+          gameId={gameId}
+          players={participants}
           deal={currentDeal}
-          scenario={'passe_trou'}
-          onClose={() => setModal({ type: null, scenario: null })}
-          setModal={(m, s) => setModal({ type: m, scenario: s })}
+          onClose={() => setModal(null)}
           handleSpecialScenario={handleSpecialScenario}
         />
       )}
-      {modal.type === 'result' && currentDeal?.contract && (
+      {modal === 'result' && currentDeal?.contract && (
         <ResultModal
-          game={game}
+          gameId={gameId}
+          players={participants}
           deal={currentDeal}
-          onClose={() => setModal({ type: null, scenario: null })}
+          onClose={() => setModal(null)}
         />
       )}
 
@@ -247,22 +234,18 @@ export default function GameScreen({ gameId, onBack }: Props) {
   )
 }
 
-function getNegativeOutcomeDisplay(deal: Deal, game: any) {
+function getNegativeOutcomeDisplay(deal: Deal, players: Player[]) {
   if (!deal.contract || !deal.result) return null
 
   // Trouver les contractants négatifs
-  const contractors = game.players.filter((p: any) =>
+  const contractors = players.filter(p =>
     deal.contract!.roles[p.id] === 'misere_player'
   )
 
   if (contractors.length === 0) return null
 
   // Déterminer le succès pour chaque contractant
-  const targetTricks = deal.contract!.type === 'piccolo' ? 1 : 0
-  const outcomes = contractors.map((contractor: any) => {
-    const tricks = deal.result!.tricksByPlayer[contractor.id] ?? 0
-    return deal.contract!.type === 'piccolo' ? tricks === 1 : tricks === 0
-  })
+  const outcomes = contractors.map(contractor => hasWonNegativeContract(deal, contractor.id))
 
   const successCount = outcomes.filter(Boolean).length
   const totalCount = contractors.length
@@ -292,15 +275,16 @@ function getNegativeOutcomeDisplay(deal: Deal, game: any) {
   return { symbols, colorClass }
 }
 
-function DealHistoryRow({ deal, game }: { deal: Deal; game: any }) {
+function DealHistoryRow({ deal, game }: { deal: Deal; game: Game }) {
   if (!deal.result || !deal.contract) return null
 
-  const dealer = game.players.find((p: any) => p.id === deal.dealerId)
+  const players = getDealPlayers(game.players, deal)
+  const dealer = players.find(p => p.id === deal.dealerId)
 
   // Pour les contrats négatifs, afficher le résultat détaillé par contractant
   const isNegativeContract = ['petite_misere', 'piccolo', 'grande_misere', 'misere_etalee'].includes(deal.contract.type)
   const isSpecialScenario = ['jeu_blanc', 'tour_de_passe'].includes(deal.contract.type)
-  const negativeOutcomeDisplay = isNegativeContract ? getNegativeOutcomeDisplay(deal, game) : null
+  const negativeOutcomeDisplay = isNegativeContract ? getNegativeOutcomeDisplay(deal, players) : null
 
   let colorClass = 'neutral'
   if (isSpecialScenario) {
@@ -347,7 +331,7 @@ function DealHistoryRow({ deal, game }: { deal: Deal; game: any }) {
         )}
       </div>
       <div className="history-deltas">
-        {game.players.map((p: any) => {
+        {players.map(p => {
           const delta = deal.result!.pointsDelta[p.id] ?? 0
           return (
             <span

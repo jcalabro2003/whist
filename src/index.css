@@ -310,6 +310,22 @@ input { font-family: inherit; }
 
 .setup-desc { color: var(--text-muted); font-size: 0.9rem; line-height: 1.6; }
 
+.player-count-field {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.player-count-field select {
+  background: var(--bg-card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  padding: 8px 12px;
+}
+
 .players-form { display: flex; flex-direction: column; gap: 14px; }
 
 .player-input-group { display: flex; flex-direction: column; gap: 6px; }
@@ -465,7 +481,8 @@ input { font-family: inherit; }
   gap: 8px;
 }
 
-.dealer-badge {
+.dealer-badge,
+.rest-badge {
   font-size: 0.68rem;
   background: var(--bg-elevated);
   color: var(--text-muted);
@@ -475,6 +492,8 @@ input { font-family: inherit; }
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
+
+.rest-badge { white-space: nowrap; }
 
 .score-value {
   font-size: 1.1rem;
@@ -747,36 +766,6 @@ input { font-family: inherit; }
   color: var(--text-muted);
   text-align: center;
 }
-
-.suit-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-}
-.suit-btn {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 20px 12px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  transition: all 0.15s;
-}
-.suit-btn:active { transform: scale(0.96); }
-.suit-btn.selected { border-color: var(--accent); background: var(--accent-dim); }
-
-.suit-symbol {
-  font-size: 2rem;
-  line-height: 1;
-}
-.suit-name { font-size: 0.85rem; font-weight: 500; color: var(--text-muted); }
-
-.suit-btn.suit-coeur .suit-symbol,
-.suit-btn.suit-carreau .suit-symbol { color: var(--coeur); }
-.suit-btn.suit-coeur.selected,
-.suit-btn.suit-carreau.selected { border-color: var(--coeur); background: var(--red-dim); }
 
 .target-grid {
   display: grid;

@@ -58,6 +58,7 @@ export interface Deal {
   id: string
   dealNumber: number
   dealerId: string
+  participantIds?: string[] // Absent des parties à quatre sauvegardées avant la tournante.
   contract: Contract | null
   result: DealResult | null
   flags: DealFlags

@@ -15,8 +15,7 @@ export const EMBALLAGE_TABLE: Record<number, Record<number, number>> = {
   13: { 0:-31, 1:-29, 2:-27, 3:-25, 4:-23, 5:-21, 6:-19, 7:-17, 8:-15, 9:-13, 10:-11, 11:-9, 12:-7, 13:10 },
 }
 
-// Adversaires Emballage : symétrique (Adv = -Ctrt sauf ligne 13)
-// Adv reçoit le signe opposé du Ctrt sauf pour 13 plis (cas spécial +10 chacun)
+// Chaque adversaire reçoit l'opposé du score d'un contractant.
 
 // Trou 8 et Trou 9 : fixe peu importe les plis (sauf si capot)
 export const TROU_TABLE: Record<number, Record<number, number>> = {

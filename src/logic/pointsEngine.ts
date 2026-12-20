@@ -1,4 +1,4 @@
-import type { Deal, Player } from '../types'
+import type { Deal, Player, Suit } from '../types'
 import {
   EMBALLAGE_TABLE,
   TROU_TABLE,
@@ -30,7 +30,7 @@ export function computePoints(deal: Deal, players: Player[]): Record<string, num
 
 
   const contractorIds = playerIds.filter(
-  id => roles[id] === 'proposant' || roles[id] === 'emballeur' || roles[id] === 'solo_player')
+  id => roles[id] === 'proposant' || roles[id] === 'emballeur' || roles[id] === 'solo_player' || roles[id] === 'trou_holder')
 
   const adversaryIds = playerIds.filter(id => roles[id] === 'adversaire')
 
@@ -181,14 +181,8 @@ function computeNegativePoints(deal: Deal, players: Player[]): Record<string, nu
   const miserePlayerIds = playerIds.filter(id => contract.roles[id] === 'misere_player')
   const adversaryIds = playerIds.filter(id => !miserePlayerIds.includes(id))
 
-  // Objectif de plis pour le succès
-  const targetTricks = contract.type === 'piccolo' ? 1 : 0
-
   // Déterminer qui a gagné parmi les joueurs misère
-  const winners = miserePlayerIds.filter(id => {
-    const tricks = result.tricksByPlayer[id] ?? 0
-    return contract.type === 'piccolo' ? tricks === 1 : tricks === 0
-  })
+  const winners = miserePlayerIds.filter(id => hasWonNegativeContract(deal, id))
   const losers = miserePlayerIds.filter(id => !winners.includes(id))
 
 
@@ -245,28 +239,14 @@ function computeNegativePoints(deal: Deal, players: Player[]): Record<string, nu
   return delta
 }
 
-/**
- * Recalcule les scores cumulés depuis zéro à partir de l'historique des donnes.
- * Utile pour la reprise après une correction.
- */
-export function recomputeAllScores(
-  deals: Deal[],
-  players: Player[]
-): Record<string, number> {
+export function hasWonNegativeContract(deal: Deal, playerId: string): boolean {
+  if (!deal.result || deal.contract?.roles[playerId] !== 'misere_player') return false
+  const target = deal.contract.type === 'piccolo' ? 1 : 0
+  return (deal.result.tricksByPlayer[playerId] ?? 0) === target
+}
 
-  const scores: Record<string, number> = {}
-  players.forEach(p => (scores[p.id] = 0))
-
-  for (const deal of deals) {
-    if (deal.result?.pointsDelta) {
-      for (const [playerId, pts] of Object.entries(deal.result.pointsDelta)) {
-        scores[playerId] = (scores[playerId] ?? 0) + pts
-      }
-    } else {
-    }
-  }
-
-  return scores
+export function getTrouRoyalTarget(suit: Suit): number {
+  return suit === 'coeur' ? 8 : 9
 }
 
 /**

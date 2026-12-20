@@ -1,10 +1,11 @@
 import { useState, useMemo } from 'react'
 import { useAppStore } from '../../store/useAppStore'
 import { computePoints, contractLabel } from '../../logic/pointsEngine'
-import type { Game, Deal } from '../../types'
+import type { Deal, Player } from '../../types'
 
 interface Props {
-  game: Game
+  gameId: string
+  players: Player[]
   deal: Deal
   onClose: () => void
 }
@@ -24,28 +25,28 @@ function getContractType(deal: Deal) {
 }
 
 // Utilitaires pour obtenir les contractants
-function getContractors(game: Game, deal: Deal) {
+function getContractors(players: Player[], deal: Deal) {
   if (!deal.contract) return []
-  return game.players.filter(p => {
+  return players.filter(p => {
     const role = deal.contract!.roles[p.id] ?? 'adversaire'
     return ['proposant', 'emballeur', 'solo_player', 'trou_holder', 'misere_player', 'piccolo_player'].includes(role)
   })
 }
 
 // Calcul des plis pour les contrats simplifiés (emballage, solo)
-function calculateSimplifiedTricks(game: Game, deal: Deal, contractorTricks: number): Record<string, number> {
+function calculateSimplifiedTricks(players: Player[], deal: Deal, contractorTricks: number): Record<string, number> {
   if (!deal.contract) throw new Error('Contract required for simplified tricks calculation')
   const result: Record<string, number> = {}
   const opponentTricks = 13 - contractorTricks
 
   if (deal.contract!.type === 'emballage') {
     // Répartir équitablement les plis entre les membres de l'équipe
-    const teamMembers = game.players.filter(p => {
+    const teamMembers = players.filter(p => {
       const role = deal.contract!.roles[p.id] ?? 'adversaire'
       return role === 'proposant' || role === 'emballeur'
     })
 
-    game.players.forEach(p => {
+    players.forEach(p => {
       const role = deal.contract!.roles[p.id] ?? 'adversaire'
       if (role === 'proposant' || role === 'emballeur') {
         const tricksPerPlayer = Math.floor(contractorTricks / teamMembers.length)
@@ -57,7 +58,7 @@ function calculateSimplifiedTricks(game: Game, deal: Deal, contractorTricks: num
       }
     })
   } else if (deal.contract!.type === 'solo') {
-    game.players.forEach(p => {
+    players.forEach(p => {
       const role = deal.contract!.roles[p.id] ?? 'adversaire'
       result[p.id] = role === 'solo_player' ? contractorTricks : opponentTricks
     })
@@ -67,7 +68,7 @@ function calculateSimplifiedTricks(game: Game, deal: Deal, contractorTricks: num
 }
 
 // Calcul des plis pour les contrats spéciaux (trou, abondance, etc.)
-function calculateSpecialTricks(game: Game, deal: Deal, outcome: SpecialOutcome): Record<string, number> {
+function calculateSpecialTricks(players: Player[], deal: Deal, outcome: SpecialOutcome): Record<string, number> {
   if (!deal.contract) throw new Error('Contract required for special tricks calculation')
   const result: Record<string, number> = {}
   const target = deal.contract!.target
@@ -80,12 +81,12 @@ function calculateSpecialTricks(game: Game, deal: Deal, outcome: SpecialOutcome)
 
   // Pour trou et trou_royal, répartir entre l'équipe
   if (deal.contract!.type === 'trou' || deal.contract!.type === 'trou_royal') {
-    const teamMembers = game.players.filter(p => {
+    const teamMembers = players.filter(p => {
       const role = deal.contract!.roles[p.id] ?? 'adversaire'
       return role === 'proposant' || role === 'emballeur'
     })
 
-    game.players.forEach(p => {
+    players.forEach(p => {
       const role = deal.contract!.roles[p.id] ?? 'adversaire'
       if (role === 'proposant' || role === 'emballeur') {
         const tricksPerPlayer = Math.floor(totalContractorTricks / teamMembers.length)
@@ -98,7 +99,7 @@ function calculateSpecialTricks(game: Game, deal: Deal, outcome: SpecialOutcome)
     })
   } else {
     // Pour les autres contrats spéciaux (abondance, solo_chelem)
-    game.players.forEach(p => {
+    players.forEach(p => {
       const role = deal.contract!.roles[p.id] ?? 'adversaire'
       const isContractor = ['proposant', 'emballeur', 'solo_player', 'trou_holder'].includes(role)
       result[p.id] = isContractor ? totalContractorTricks : 0
@@ -109,13 +110,13 @@ function calculateSpecialTricks(game: Game, deal: Deal, outcome: SpecialOutcome)
 }
 
 // Calcul des plis pour les contrats négatifs (misère, piccolo)
-function calculateNegativeTricks(game: Game, deal: Deal, outcomes: Record<string, NegativeOutcome>): Record<string, number> {
+function calculateNegativeTricks(players: Player[], deal: Deal, outcomes: Record<string, NegativeOutcome>): Record<string, number> {
   if (!deal.contract) throw new Error('Contract required for negative tricks calculation')
   const result: Record<string, number> = {}
   const contractType = deal.contract!.type
 
   // Calcul des plis pour chaque contractant selon son résultat
-  game.players.forEach(p => {
+  players.forEach(p => {
     const role = deal.contract!.roles[p.id] ?? 'adversaire'
     const isContractor = ['misere_player', 'piccolo_player'].includes(role)
 
@@ -143,7 +144,7 @@ function calculateNegativeTricks(game: Game, deal: Deal, outcomes: Record<string
   const contractorTricks = Object.values(result).reduce((sum, tricks) => sum + tricks, 0)
   const opponentTricks = 13 - contractorTricks
 
-  game.players.forEach(p => {
+  players.forEach(p => {
     const role = deal.contract?.roles[p.id] ?? 'adversaire'
     const isContractor = ['misere_player', 'piccolo_player'].includes(role)
     if (!isContractor) {
@@ -179,7 +180,7 @@ function calculateTotalTricks(
   return Object.values(detailedTricks).reduce((sum, tricks) => sum + tricks, 0)
 }
 
-export default function ResultModal({ game, deal, onClose }: Props) {
+export default function ResultModal({ gameId, players, deal, onClose }: Props) {
   const { submitResult } = useAppStore()
 
   // Déterminer le type de contrat
@@ -196,7 +197,7 @@ export default function ResultModal({ game, deal, onClose }: Props) {
   const [negativeOutcomes, setNegativeOutcomes] = useState<Record<string, NegativeOutcome>>(() => {
     const init: Record<string, NegativeOutcome> = {}
     // Initialiser avec undefined pour chaque contractant négatif
-    game.players.forEach(p => {
+    players.forEach(p => {
       const role = deal.contract?.roles[p.id] ?? 'adversaire'
       if (['misere_player', 'piccolo_player'].includes(role)) {
         init[p.id] = undefined as any // Pas encore décidé
@@ -206,7 +207,7 @@ export default function ResultModal({ game, deal, onClose }: Props) {
   })
   const [detailedTricks, setDetailedTricks] = useState<Record<string, number>>(() => {
     const init: Record<string, number> = {}
-    game.players.forEach(p => (init[p.id] = 0))
+    players.forEach(p => (init[p.id] = 0))
     return init
   })
 
@@ -250,16 +251,16 @@ export default function ResultModal({ game, deal, onClose }: Props) {
   // Calcul des plis par joueur
   const tricksByPlayer = useMemo(() => {
     if (contractType === 'simplified') {
-      return calculateSimplifiedTricks(game, deal, contractorTricks)
+      return calculateSimplifiedTricks(players, deal, contractorTricks)
     }
     if (contractType === 'special' && specialOutcome) {
-      return calculateSpecialTricks(game, deal, specialOutcome)
+      return calculateSpecialTricks(players, deal, specialOutcome)
     }
     if (contractType === 'negative') {
-      return calculateNegativeTricks(game, deal, negativeOutcomes)
+      return calculateNegativeTricks(players, deal, negativeOutcomes)
     }
     return detailedTricks
-  }, [contractType, contractorTricks, specialOutcome, negativeOutcomes, detailedTricks, game, deal])
+  }, [contractType, contractorTricks, specialOutcome, negativeOutcomes, detailedTricks, players, deal])
 
   // Prévisualisation des points
   const preview = useMemo(() => {
@@ -269,21 +270,21 @@ export default function ResultModal({ game, deal, onClose }: Props) {
         ...deal,
         result: { tricksByPlayer, pointsDelta: {}, success: false },
       }
-      return computePoints(dealWithResult, game.players)
+      return computePoints(dealWithResult, players)
     } catch {
       return null
     }
-  }, [tricksByPlayer, isValid, deal, game.players])
+  }, [tricksByPlayer, isValid, deal, players])
 
   // Soumission du résultat
   const handleSubmit = () => {
     if (!isValid) return
-    submitResult(game.id, deal.id, tricksByPlayer)
+    submitResult(gameId, deal.id, tricksByPlayer)
     onClose()
   }
 
   // Rendu des avatars des contractants
-  const contractors = getContractors(game, deal)
+  const contractors = getContractors(players, deal)
   const renderContractorAvatars = () => {
     const needsTeamDisplay = ['emballage', 'trou', 'trou_royal'].includes(deal.contract?.type || '')
 
@@ -371,7 +372,7 @@ export default function ResultModal({ game, deal, onClose }: Props) {
     // Contrats détaillés - un compteur par joueur
     return (
       <div className="detailed-tricks">
-        {game.players.map(player => (
+        {players.map(player => (
           <div key={player.id} className="player-tricks-row">
             <span className="player-name">{player.name}</span>
             <div className="tricks-counter">
@@ -498,7 +499,7 @@ export default function ResultModal({ game, deal, onClose }: Props) {
             <div className="points-preview">
               <p className="preview-title">Points de la donne</p>
               <div className="preview-list">
-                {game.players.map(player => {
+                {players.map(player => {
                   const delta = preview[player.id] ?? 0
                   return (
                     <div key={player.id} className="preview-row">

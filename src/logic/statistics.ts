@@ -1,4 +1,6 @@
-import type { Game, Deal, ContractType } from '../types'
+import type { Game, ContractType } from '../types'
+import { hasWonNegativeContract } from './pointsEngine'
+import { hasBeenPlayed } from './dealRotation'
 
 export interface PlayerStats {
   playerId: string
@@ -52,6 +54,10 @@ const CONTRACTOR_ROLES = new Set([
   'proposant', 'emballeur', 'solo_player', 'trou_holder', 'misere_player'
 ])
 
+function normalizePlayerName(name: string): string {
+  return name.trim().toLowerCase()
+}
+
 /**
  * Calcule les stats d'un joueur sur l'ensemble de ses parties.
  */
@@ -63,6 +69,7 @@ export function computePlayerStats(
   let gamesPlayed = 0
   let gamesWon = 0
   let totalScore = 0
+  let totalDeals = 0
   let dealsAsContractor = 0
   let contractsWon = 0
   let contractsLost = 0
@@ -75,13 +82,15 @@ export function computePlayerStats(
 
   // Pour les séries, on collecte tous les résultats en tant que contractant dans l'ordre
   const contractorResults: boolean[] = []
+  const playerNameKey = normalizePlayerName(playerName)
 
-  for (const game of games) {
-    const isPlayer = game.players.some(p => p.id === playerId)
-    if (!isPlayer) continue
+  for (const game of [...games].sort((a, b) => a.createdAt - b.createdAt)) {
+    const player = game.players.find(p => p.id === playerId)
+      ?? game.players.find(p => normalizePlayerName(p.name) === playerNameKey)
+    if (!player) continue
 
     gamesPlayed++
-    const gameScore = game.scores[playerId] ?? 0
+    const gameScore = game.scores[player.id] ?? 0
     totalScore += gameScore
     if (gameScore > biggestWin) biggestWin = gameScore
 
@@ -91,17 +100,21 @@ export function computePlayerStats(
 
     // Analyser chaque donne
     for (const deal of game.deals) {
-      if (!deal.result || !deal.contract) continue
+      if (!deal.result || !hasBeenPlayed(deal) || deal.participantIds?.includes(player.id) === false) continue
+      totalDeals++
+      if (!deal.contract) continue
 
-      const delta = deal.result.pointsDelta[playerId] ?? 0
+      const delta = deal.result.pointsDelta[player.id] ?? 0
       if (delta > bestDeal) bestDeal = delta
       if (delta < worstDeal) worstDeal = delta
 
       // Était-il contractant ?
-      const role = deal.contract.roles[playerId]
+      const role = deal.contract.roles[player.id]
       if (role && CONTRACTOR_ROLES.has(role)) {
         dealsAsContractor++
-        const won = deal.result.success
+        const won = role === 'misere_player'
+          ? hasWonNegativeContract(deal, player.id)
+          : deal.result.success
         if (won) contractsWon++
         else contractsLost++
         contractorResults.push(won)
@@ -142,14 +155,6 @@ export function computePlayerStats(
     }
   }
 
-  const completedDeals = games.flatMap(g =>
-    g.deals.filter(d => d.result !== null)
-  ).filter(d => {
-    const game = games.find(g => g.deals.some(gd => gd.id === d.id))
-    return game?.players.some(p => p.id === playerId)
-  })
-
-  const totalDeals = completedDeals.length
   const averageScorePerDeal = totalDeals > 0
     ? Math.round((totalScore / totalDeals) * 10) / 10
     : 0
@@ -189,7 +194,7 @@ export function computeAllStats(games: Game[]): PlayerStats[] {
 
   for (const game of games) {
     for (const player of game.players) {
-      const key = player.name.toLowerCase().trim()
+      const key = normalizePlayerName(player.name)
       if (!playerMap.has(key)) {
         playerMap.set(key, { id: player.id, name: player.name })
       }

@@ -4,6 +4,8 @@ Application PWA pour gérer les parties de Whist en temps réel.
 
 ## Démarrage rapide
 
+Utilisez Node.js 22 ou une version supérieure. Avec nvm, lancez `nvm install` puis `nvm use` dans le dossier du projet.
+
 ```bash
 npm install
 npm run dev

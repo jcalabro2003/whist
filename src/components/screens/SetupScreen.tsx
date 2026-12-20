@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useAppStore } from '../../store/useAppStore'
+import { MIN_PLAYERS, MAX_PLAYERS } from '../../logic/dealRotation'
 
 interface Props {
   onBack: () => void
@@ -8,9 +9,11 @@ interface Props {
 
 export default function SetupScreen({ onBack, onGameCreated }: Props) {
   const { createGame } = useAppStore()
-  const [names, setNames] = useState(['', '', '', ''])
-  const [startingScores, setStartingScores] = useState(['0', '0', '0', '0'])
-  const [errors, setErrors] = useState<string[]>(['', '', '', ''])
+  const [playerCount, setPlayerCount] = useState(MIN_PLAYERS)
+  const [names, setNames] = useState(() => Array<string>(MAX_PLAYERS).fill(''))
+  const [startingScores, setStartingScores] = useState(() => Array<string>(MAX_PLAYERS).fill('0'))
+  const [errors, setErrors] = useState<string[]>([])
+  const activeNames = names.slice(0, playerCount)
 
   const updateName = (i: number, val: string) => {
     const next = [...names]
@@ -30,7 +33,7 @@ export default function SetupScreen({ onBack, onGameCreated }: Props) {
   }
 
   const validate = () => {
-    const nextErr = names.map(n => (!n.trim() ? 'Nom requis' : ''))
+    const nextErr = activeNames.map(n => (!n.trim() ? 'Nom requis' : ''))
     setErrors(nextErr)
     return nextErr.every(e => !e)
   }
@@ -39,16 +42,16 @@ export default function SetupScreen({ onBack, onGameCreated }: Props) {
     if (!validate()) return
 
     // On accepte les champs vides / invalides comme 0
-    const parsedScores = startingScores.map(s => {
+    const parsedScores = startingScores.slice(0, playerCount).map(s => {
       const n = parseInt(s, 10)
       return Number.isFinite(n) ? n : 0
     })
 
-    const game = createGame(names, parsedScores)
+    const game = createGame(activeNames, parsedScores)
     onGameCreated(game.id)
   }
 
-  const placeholders = ['Alice', 'Bob', 'Charlie', 'Diana']
+  const placeholders = ['Alice', 'Bob', 'Charlie', 'Dave', 'Eve', 'Frank', 'Gwen']
 
   return (
     <div className="screen setup-screen">
@@ -58,18 +61,27 @@ export default function SetupScreen({ onBack, onGameCreated }: Props) {
       </header>
 
       <main className="setup-main">
-        <p className="setup-desc">Entrez les noms des 4 joueur·euses dans l'ordre de jeu (sens horaire).</p>
+        <div className="player-count-field">
+          <label className="player-label" htmlFor="player-count">Nombre de joueur·euses</label>
+          <select id="player-count" value={playerCount} onChange={event => setPlayerCount(Number(event.target.value))}>
+            {Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, index) => MIN_PLAYERS + index).map(count => (
+              <option key={count} value={count}>{count}</option>
+            ))}
+          </select>
+        </div>
+        <p className="setup-desc">Entrez les noms dans l'ordre de jeu (sens horaire). Quatre personnes jouent à chaque donne.</p>
         <p className="setup-desc">Vous pouvez également définir des points de départ (avance ou retard) pour chaque joueur·euse.</p>
 
         <div className="players-form">
-          {names.map((name, i) => (
+          {activeNames.map((name, i) => (
             <div key={i} className="player-input-group">
-              <label className="player-label">
+              <label className="player-label" htmlFor={`player-name-${i}`}>
                 <span className="player-number">{i + 1}</span>
                 Joueur·euse {i + 1}
               </label>
               <div className="player-inputs">
                 <input
+                  id={`player-name-${i}`}
                   className={`player-input ${errors[i] ? 'error' : ''}`}
                   type="text"
                   value={name}
@@ -79,6 +91,7 @@ export default function SetupScreen({ onBack, onGameCreated }: Props) {
                   autoCapitalize="words"
                 />
                 <input
+                  aria-label={`Points de départ du joueur ${i + 1}`}
                   className="player-score-input"
                   type="text"
                   value={startingScores[i]}
@@ -96,7 +109,7 @@ export default function SetupScreen({ onBack, onGameCreated }: Props) {
         <button
           className="btn-primary btn-start"
           onClick={handleCreate}
-          disabled={names.some(n => !n.trim())}
+          disabled={activeNames.some(n => !n.trim())}
         >
           Démarrer la partie
         </button>
